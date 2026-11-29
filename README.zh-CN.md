@@ -51,6 +51,16 @@ scoop install pycdc
 cargo install pycdc
 ```
 
+**cargo-binstall（预编译，无需编译）：**
+
+```sh
+cargo binstall pycdc
+```
+
+直接下载对应平台的预编译 release 二进制（同时装 `pycdc` 与 `pycdas`），
+不从源码编译。需要 [cargo-binstall](https://github.com/cargo-bins/cargo-binstall)
+≥ 1.29；更旧版本会回退到源码编译。
+
 **预编译二进制：** [Releases](https://github.com/ejfkdev/pycdc/releases)
 页面提供裸可执行文件（无压缩包外壳）——Linux / Windows 的 x86_64 与
 arm64、macOS 的 arm64 与 x86_64；Linux 与 Windows 产物经 UPX 压缩，

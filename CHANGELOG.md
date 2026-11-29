@@ -4,6 +4,17 @@ All notable changes to pycdc-rs. The full verification baseline for every
 release: stdlib corpus (semantic 622/622) + behavior matrix + cargo tests,
 on 14 interpreters (2.6–3.15).
 
+## v0.8.4 — 2026-11-29
+
+### Changes
+- **`cargo binstall pycdc` now installs prebuilt binaries** instead of
+  compiling from source. Added `[package.metadata.binstall]` pointing at the
+  existing raw release assets (`{ bin }-{ target-arch }-{ os-name }`), so both
+  `pycdc` and `pycdas` are fetched for the host platform. Requires
+  cargo-binstall ≥ 1.29; older versions fall back to `cargo install`.
+- README (both languages) documents the `cargo binstall` install path.
+- No decompiler changes; binaries are identical to 0.8.3.
+
 ## v0.8.3 — 2026-11-29
 
 ### Fixes

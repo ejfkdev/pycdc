@@ -1,6 +1,6 @@
 [package]
 name = "pycdc"
-version = "0.8.3"
+version = "0.8.4"
 edition = "2021"
 rust-version = "1.74"
 authors = ["ejfkdev <152914458+ejfkdev@users.noreply.github.com>"]
@@ -35,6 +35,19 @@ cure-python-simplify = "0.4"
 
 [build-dependencies]
 serde_json = "1"
+
+# cargo-binstall: fetch the prebuilt release binaries instead of compiling.
+# binstall reads this metadata from crates.io and downloads the RAW
+# (pkg-fmt = "bin") release asset for each of pycdc / pycdas. The asset names
+# staged by release.yml are { bin }-{ arch }-{ os }[.exe] (e.g.
+# pycdc-aarch64-macos, pycdas-x86_64-windows.exe), which match
+# { bin }-{ target-arch }-{ os-name }{ archive-suffix }. { archive-suffix } is
+# ".exe" on Windows and "" elsewhere. Requires cargo-binstall >= 1.29
+# ({ bin } in pkg-url); older versions fall back to compiling from source.
+[package.metadata.binstall]
+pkg-url = "{ repo }/releases/download/v{ version }/{ bin }-{ target-arch }-{ os-name }{ archive-suffix }"
+bin-dir = "{ bin }{ binary-ext }"
+pkg-fmt = "bin"
 
 [[bin]]
 name = "pycdc"

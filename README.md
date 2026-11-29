@@ -52,6 +52,17 @@ scoop install pycdc
 cargo install pycdc
 ```
 
+**cargo-binstall (prebuilt, no compile):**
+
+```sh
+cargo binstall pycdc
+```
+
+Downloads the prebuilt release binaries for your platform (both `pycdc` and
+`pycdas`) instead of compiling from source. Requires
+[cargo-binstall](https://github.com/cargo-bins/cargo-binstall) ≥ 1.29; older
+versions fall back to compiling.
+
 **Prebuilt binaries:** raw executables (no archive wrapper) on the
 [Releases](https://github.com/ejfkdev/pycdc/releases) page —
 Linux / Windows x86_64 + arm64, macOS arm64 + x86_64; Linux and Windows
