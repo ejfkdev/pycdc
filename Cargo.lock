@@ -65,7 +65,7 @@ dependencies = [
 
 [[package]]
 name = "pycdc"
-version = "0.8.2"
+version = "0.8.3"
 dependencies = [
  "cure-engine",
  "cure-python-parser",

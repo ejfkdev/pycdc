@@ -4,6 +4,43 @@ All notable changes to pycdc-rs. The full verification baseline for every
 release: stdlib corpus (semantic 622/622) + behavior matrix + cargo tests,
 on 14 interpreters (2.6–3.15).
 
+## v0.8.3 — 2026-11-29
+
+### Fixes
+- **Mixed and/or short-circuit guards reconstruct correctly** (issue #30,
+  Python 3.10–3.15). Two crossing layouts were mis-reconstructed with
+  inverted operand polarity, and the reachable tail after the early-return
+  body could be truncated — while the method was still marked `clean`:
+  - `not A or (B and C)`: the negated or-head's `PJIF` joins the body and
+    the and-group's links share the if-exit. `try_or_and_mixed_join` only
+    handled the positive (`PJIT`) head; it now takes the negated head too
+    (multi-link and-group), negating the head operand.
+  - `(A' and B') or C'`: the and-head's jump targets the or-right operand
+    region, the and-group's last link jumps straight to the body, and the
+    or-right sits between them. `try_merge_or_cond` mistook the or-right
+    region for the body and folded `not A or B`. A new
+    `try_and_or_cross_join` recognizer rebuilds the guard with each
+    operand's polarity derived from its jump direction.
+  - `if not identifier or cached and matches:` and `if low_quality and not
+    machine or not model:` now round-trip with the trailing statements
+    intact.
+
+### Changes
+- Regression coverage: `b_mixed_shortcircuit_guards` behavior case (8 guard
+  shapes × all boolean combos, gated to the 3.10+ `POP_JUMP` encoding era)
+  and `mixed_shortcircuit_guards` fixtures for 3.10–3.15 with an integration
+  test pinning the reconstructed condition and tail.
+- `docs/LIMITATIONS.md`: records the fix and the remaining pre-3.10
+  `JUMP_IF_*_OR_POP` layout as a separate gap.
+
+### Verification
+- cargo tests **46 + 9 + 65** pass.
+- stdlib corpus **622/622 semantic** (499 signature-exact); behavior matrix
+  **768/768 = 100%** with and without `--cure`.
+- real-world corpus **6411/6411 recompile**, **2502 AST-identical**;
+  roundtrip **216/252** strict.
+- A 16-shape mixed-guard battery is runtime-equivalent on 3.10–3.15.
+
 ## v0.8.2 — 2026-11-01
 
 ### Fixes

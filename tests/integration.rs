@@ -1322,3 +1322,24 @@ fn class_bodies_keep_conditional_methods_and_their_else() {
         );
     }
 }
+
+#[test]
+fn mixed_shortcircuit_guards_keep_polarity_and_tail() {
+    // issue #30: 3.10+ POP_JUMP-encoded mixed and/or guards used to invert
+    // operand polarity and truncate the reachable tail after the early
+    // return. The reconstructed condition must match the source shape.
+    for version in ["3.10", "3.11", "3.12", "3.13", "3.14", "3.15"] {
+        let (src, clean) =
+            decompile_fixture(&format!("mixed_shortcircuit_guards.{version}.pyc"));
+        assert!(clean, "Python {version}: incomplete:\n{src}");
+        assert_contains(
+            &src,
+            &[
+                "if not identifier or cached and matches:\n        record('reject')\n        return\n    record('create')\n    record('load')\n    record('attach')",
+                "if low_quality and not machine or not model:\n        record('reject')\n        return\n    record('create')",
+                "if not a and not b or not c:\n        record('reject')\n        return\n    record('create')",
+            ],
+            version,
+        );
+    }
+}

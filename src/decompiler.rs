@@ -27236,9 +27236,10 @@ impl<'a> Ctx<'a> {
     fn try_or_and_mixed_join(
         &self,
         cond: &ExprRef,
+        jump_if_true: bool,
         target: usize,
     ) -> Option<(ExprRef, usize, usize)> {
-        if !self.version.at_least(3, 12) {
+        if !self.version.at_least(3, 10) {
             return None;
         }
         let pad = |o: Op| {
@@ -27294,6 +27295,13 @@ impl<'a> Ctx<'a> {
         }
         let exit = exit?;
         if links == 0 || last_jump.is_none() {
+            return None;
+        }
+        // Negated or-head (`not A or (B and C)`, head PJIF joins the body):
+        // only take the multi-link and-group here. A single-link right side
+        // (`not A or B`) is already merged correctly by try_merge_or_cond;
+        // admitting it here too would change its block/else bookkeeping.
+        if !jump_if_true && links < 2 {
             return None;
         }
         // a rotated while's tail re-eval has the same link layout but
@@ -27395,7 +27403,18 @@ impl<'a> Ctx<'a> {
             return None;
         }
         let mut or_vals: Vec<ExprRef> = Vec::new();
-        flatten_boolop(cond.clone(), BoolOpKind::Or, &mut or_vals);
+        // the or-head joins the body when its jump FIRES: a PJIT head joins
+        // on the operand's truth, a PJIF head (`not A or ...`) on its
+        // falsity — negate it (explicit Not; a Not operand folds back).
+        let head: ExprRef = if jump_if_true {
+            cond.clone()
+        } else {
+            match &**cond {
+                Expr::Unary { op: UnaryOp::Not, operand: inner } => inner.clone(),
+                _ => Rc::new(Expr::Unary { op: UnaryOp::Not, operand: cond.clone() }),
+            }
+        };
+        flatten_boolop(head, BoolOpKind::Or, &mut or_vals);
         let mut flat_and = Vec::new();
         for v in and_vals {
             flatten_boolop(v, BoolOpKind::And, &mut flat_and);
@@ -27416,6 +27435,131 @@ impl<'a> Ctx<'a> {
             values: or_vals,
         });
         Some((merged, target, exit))
+    }
+
+    /// 3.12+ crossing `(A' and B') or C'` statement guard (issue #30 ex2).
+    /// The and-head's cond jump exits to the or-right operand region T1; the
+    /// and-group's last link jumps straight to the BODY T2 (> T1), and the
+    /// or-right sits at T1 ending in a cond jump to the if-exit T3 (> T2)
+    /// whose fall-through is the body. Each operand's polarity follows its
+    /// jump direction (A' joins on the head's fall-through, B' on the last
+    /// link's fire, C' on the or-right's fall-through). try_merge_or_cond
+    /// mistakes T1 for the body and folds `not A or B`, nesting the real
+    /// guard and inverting polarity (`if low_quality and not machine or not
+    /// model:` rendered `if not low_quality or machine: if not model:`).
+    /// Only fires when T1 is pure operand material (a real body has
+    /// statements and bails the J3 scan). Returns (merged, body_start, exit).
+    fn try_and_or_cross_join(
+        &self,
+        cond: &ExprRef,
+        jump_if_true: bool,
+        target: usize,
+    ) -> Option<(ExprRef, usize, usize)> {
+        if !self.version.at_least(3, 10) {
+            return None;
+        }
+        let pad = |o: Op| matches!(o, Op::NOT_TAKEN | Op::NOP | Op::CACHE);
+        let cj = |o: Op| {
+            matches!(
+                o,
+                Op::POP_JUMP_IF_FALSE
+                    | Op::POP_JUMP_IF_TRUE
+                    | Op::POP_JUMP_FORWARD_IF_FALSE
+                    | Op::POP_JUMP_FORWARD_IF_TRUE
+            )
+        };
+        let jt = |o: Op| matches!(o, Op::POP_JUMP_IF_TRUE | Op::POP_JUMP_FORWARD_IF_TRUE);
+        let negate = |e: ExprRef| -> ExprRef {
+            match &*e {
+                Expr::Unary { op: UnaryOp::Not, operand: inner } => inner.clone(),
+                _ => Rc::new(Expr::Unary { op: UnaryOp::Not, operand: e }),
+            }
+        };
+        let ci = *self.idx_of.get(&self.cur_offset)?;
+        let t1i = *self.idx_of.get(&target)?;
+        if t1i <= ci + 1 {
+            return None;
+        }
+        // J2: the and-group's last link, jumping to the BODY (T2 > T1). Its
+        // operand joins on the jump FIRE: PJIT -> positive, PJIF -> negated.
+        let mut k = ci + 1;
+        let mut j2 = None;
+        while k < t1i {
+            let ins = &self.instrs[k];
+            if cj(ins.op) {
+                j2 = Some(k);
+                break;
+            }
+            if !(is_pure_value_op(ins.op) || ins.op == Op::TO_BOOL || pad(ins.op)) {
+                return None;
+            }
+            k += 1;
+        }
+        let j2i = j2?;
+        let j2ins = &self.instrs[j2i];
+        let t2 = j2ins.target?;
+        if t2 <= target {
+            return None;
+        }
+        let b_operand = self.sim_value_region(ci + 1, j2i)?;
+        let b_val = if jt(j2ins.op) { b_operand } else { negate(b_operand) };
+        // at T1: the or-right operand C ending in a cond jump to the exit T3
+        // (> T2); it joins on FALL-THROUGH into the body: PJIF -> positive,
+        // PJIT -> negated.
+        let mut k = t1i;
+        let mut j3 = None;
+        while k < self.instrs.len() {
+            let ins = &self.instrs[k];
+            if ins.offset >= t2 {
+                break;
+            }
+            if cj(ins.op) {
+                j3 = Some(k);
+                break;
+            }
+            if !(is_pure_value_op(ins.op) || ins.op == Op::TO_BOOL || pad(ins.op)) {
+                return None;
+            }
+            k += 1;
+        }
+        let j3i = j3?;
+        let j3ins = &self.instrs[j3i];
+        let t3 = j3ins.target?;
+        if t3 <= t2 {
+            return None;
+        }
+        let c_operand = self.sim_value_region(t1i, j3i)?;
+        let c_val = if jt(j3ins.op) { negate(c_operand) } else { c_operand };
+        // J3's fall-through (after pads) must be the body T2
+        let mut nj = j3i + 1;
+        while matches!(self.instrs.get(nj).map(|x| x.op), Some(o) if pad(o)) {
+            nj += 1;
+        }
+        if self.instrs.get(nj).map(|x| x.offset) != Some(t2) {
+            return None;
+        }
+        // the body must hold no jump escaping past the exit
+        let t2i = *self.idx_of.get(&t2)?;
+        let t3i = *self.idx_of.get(&t3)?;
+        if self.instrs[t2i..t3i]
+            .iter()
+            .any(|x| x.target.map_or(false, |t| t > t3))
+        {
+            return None;
+        }
+        // A' joins the and-group on the head's fall-through: a PJIF head
+        // (jump_if_false) advances on truth -> positive; a PJIT head on
+        // falsity -> negated.
+        let a_val = if jump_if_true { negate(cond.clone()) } else { cond.clone() };
+        let and_group = Rc::new(Expr::BoolOp {
+            op: BoolOpKind::And,
+            values: vec![a_val, b_val],
+        });
+        let merged = Rc::new(Expr::BoolOp {
+            op: BoolOpKind::Or,
+            values: vec![and_group, c_val],
+        });
+        Some((merged, t2, t3))
     }
 
     fn try_or_join(
@@ -31670,15 +31814,16 @@ return None;
                 return;
             }
         }
-        // 3.12+ or-join takes precedence over the guard-chain machinery:
+        // 3.10+ or-join takes precedence over the guard-chain machinery:
         // `if A or B: body` would otherwise be split into inverted
-        // `if not A: if not B: continue` with the body ejected. Gated to
-        // 3.12+: pre-3.12 shapes (fused PJIF->loop-top) belong to the
-        // or-merge/try_or_and_chain machinery, and running this there
-        // scrambled csv _sniffer 3.5/3.6 (+350 sig lines).
-        if self.version.at_least(3, 12) && jump_if_true {
+        // `if not A: if not B: continue` with the body ejected. The
+        // crossing / mixed and-or layouts are identical back to 3.10
+        // (issue #30); pre-3.10 fused PJIF->loop-top shapes belong to the
+        // or-merge/try_or_and_chain machinery (running this there scrambled
+        // csv _sniffer 3.5/3.6, +350 sig lines).
+        if self.version.at_least(3, 10) {
             if let Some((merged, body_start, exit)) =
-                self.try_or_and_mixed_join(&cond, target)
+                self.try_or_and_mixed_join(&cond, jump_if_true, target)
             {
                 let mut blk =
                     Block::new(BlockType::If, body_start, exit);
@@ -31687,6 +31832,25 @@ return None;
                 blk.jump_if_true = false;
                 blk.else_end = Some(exit);
 
+                blk.stack_depth = self.stack.len();
+                self.blocks.push(blk);
+                self.skip_until = Some(body_start);
+                return;
+            }
+        }
+        // 3.12+ crossing `(A' and B') or C'` guard (issue #30 ex2): the
+        // and-head's cond jump targets the or-right operand region, not the
+        // body; recognize it before try_merge_or_cond misfolds it. The
+        // crossing layout is identical back to 3.10 (issue #30).
+        if self.version.at_least(3, 10) {
+            if let Some((merged, body_start, exit)) =
+                self.try_and_or_cross_join(&cond, jump_if_true, target)
+            {
+                let mut blk = Block::new(BlockType::If, body_start, exit);
+                blk.cond = Some(merged);
+                blk.cond_set = true;
+                blk.jump_if_true = false;
+                blk.else_end = Some(exit);
                 blk.stack_depth = self.stack.len();
                 self.blocks.push(blk);
                 self.skip_until = Some(body_start);

@@ -1,13 +1,13 @@
 # Known limitations / 已知限制
 
-Detailed gap list as of 2026-11-01. Headline numbers: stdlib corpus
+Detailed gap list as of 2026-11-29. Headline numbers: stdlib corpus
 **622/622 semantic** (zero syntax errors, zero placeholders), behavior
-matrix **754/754** (2.6–3.15 all pass).
+matrix **768/768** (2.6–3.15 all pass).
 Everything below is either (a) a rare shape that stays semantically
 equivalent, or (b) a corner with no occurrence in the corpus.
 
-截至 2026-11-01 的完整缺口清单。总体：标准库语料 **622/622 语义等价**
-（零语法错误、零占位符），行为矩阵 **754/754**（2.6–3.15 全部通过）。以下条目要么 (a) 罕见形状但语义仍等价，要么 (b) 语料中
+截至 2026-11-29 的完整缺口清单。总体：标准库语料 **622/622 语义等价**
+（零语法错误、零占位符），行为矩阵 **768/768**（2.6–3.15 全部通过）。以下条目要么 (a) 罕见形状但语义仍等价，要么 (b) 语料中
 零触发的边角。
 
 ## Python 3.15 (2026-10, current stable)
@@ -43,6 +43,27 @@ its `else`, across 3.10–3.15 (`tests/fixtures/class_conditional_methods.py`).
 尾声，早先会让 `if`/`else` 定义方法的类体在类作用域渲染 `return`（非法）并把
 `else` 臂挤成兄弟语句。0.8.2 起由 `fold_class_epilogue_returns` 去掉重复尾声、
 把终止分支之后的语句折回 `else`，3.10–3.15 均已覆盖。
+
+## Mixed and/or short-circuit guards (fixed in 0.8.3 for 3.10–3.15)
+
+Crossing mixed `and`/`or` guards with an early-return body — `not A or (B
+and C)` and `(A' and B') or C'` — used to reconstruct with inverted operand
+polarity and could truncate the reachable tail, while still marking the
+method `clean` (issue #30). `try_or_and_mixed_join` now handles the negated
+or-head and `try_and_or_cross_join` rebuilds the crossing and-then-or layout
+on the 3.10+ `POP_JUMP_IF_*` encoding.
+
+**Remaining gap (3.9 and older):** those versions encode short-circuit
+operands with `JUMP_IF_FALSE_OR_POP` / `JUMP_IF_TRUE_OR_POP` (a different
+layout the above recognizers do not model), so the same mixed-guard shapes
+can still mis-reconstruct there. Pre-3.10 is a separate follow-up.
+
+3.10–3.15 的 `POP_JUMP_IF_*` 编码下，交叉混合 and/or 守卫（`not A or (B and
+C)`、`(A' and B') or C'`）曾以反转的 operand 极性重建、并可能截断早退 return
+之后的可达语句，且仍标 `clean`（issue #30）。0.8.3 起由 negated-head 的
+`try_or_and_mixed_join` 与 `try_and_or_cross_join` 修复。**剩余缺口（3.9 及更
+早）**：这些版本用 `JUMP_IF_*_OR_POP` 编码短路 operand，布局不同，上述识别器未
+建模，同类混合守卫仍可能重建错误，属独立的后续工作。
 
 ## try / except / finally
 
