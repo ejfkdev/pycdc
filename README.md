@@ -63,6 +63,16 @@ Downloads the prebuilt release binaries for your platform (both `pycdc` and
 [cargo-binstall](https://github.com/cargo-bins/cargo-binstall) ≥ 1.29; older
 versions fall back to compiling.
 
+**npm / npx (Node.js):**
+
+```sh
+npm install -g @ejfkdev/pycdc   # installs pycdc + pycdas
+npx @ejfkdev/pycdc program.pyc  # or run without installing
+```
+
+A thin wrapper that downloads the matching prebuilt release binary for your
+platform (SHA-256 verified) — no Rust toolchain needed.
+
 **Prebuilt binaries:** raw executables (no archive wrapper) on the
 [Releases](https://github.com/ejfkdev/pycdc/releases) page —
 Linux / Windows x86_64 + arm64, macOS arm64 + x86_64; Linux and Windows

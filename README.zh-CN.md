@@ -61,6 +61,16 @@ cargo binstall pycdc
 不从源码编译。需要 [cargo-binstall](https://github.com/cargo-bins/cargo-binstall)
 ≥ 1.29；更旧版本会回退到源码编译。
 
+**npm / npx（Node.js）：**
+
+```sh
+npm install -g @ejfkdev/pycdc   # 安装 pycdc + pycdas
+npx @ejfkdev/pycdc program.pyc  # 或免安装直接运行
+```
+
+一层薄封装，按平台下载对应的预编译 release 二进制（校验 SHA-256），
+无需 Rust 工具链。
+
 **预编译二进制：** [Releases](https://github.com/ejfkdev/pycdc/releases)
 页面提供裸可执行文件（无压缩包外壳）——Linux / Windows 的 x86_64 与
 arm64、macOS 的 arm64 与 x86_64；Linux 与 Windows 产物经 UPX 压缩，
